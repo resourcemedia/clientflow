@@ -468,7 +468,16 @@ function ExpandedView({ entries, projects, expandedDate, onEntryChange, onEntryD
     } else {
       target = sortedEntries[0]?.start_time.slice(0, 5) || '09:00'
     }
-    scrollRef.current.querySelector(`[data-slot="${target}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    // The grid scrolls with the page, under the sticky topbar + .timeboard-sticky block,
+    // so center the row in the visible area below them (not the whole viewport).
+    const row = scrollRef.current.querySelector(`[data-slot="${target}"]`)
+    if (!row) return
+    const sticky  = document.querySelector('.timeboard-sticky')
+    const stickyH = sticky && getComputedStyle(sticky).position === 'sticky' ? sticky.offsetHeight : 0
+    const headerH = (document.querySelector('.topbar')?.offsetHeight || 0) + stickyH
+    const avail   = window.innerHeight - headerH
+    const rowTop  = row.getBoundingClientRect().top + window.scrollY
+    window.scrollTo({ top: Math.max(0, rowTop - headerH - (avail - row.offsetHeight) / 2), behavior: 'instant' })
   }, [expandedDate]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function selectProject(project) {
@@ -519,7 +528,7 @@ function ExpandedView({ entries, projects, expandedDate, onEntryChange, onEntryD
 
   return (
     <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-      <div ref={scrollRef} style={{ overflowY: 'auto', maxHeight: 'calc(100vh - 300px)' }}>
+      <div ref={scrollRef}>
         <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
           <colgroup>
             <col style={{ width: 48 }} /><col style={{ width: 78 }} />
@@ -1428,6 +1437,22 @@ export default function TimeboardPage() {
 
   const expandedDate = dateMode === 'today' ? todayISO() : (dateStart || todayISO())
 
+  // Sticky header shadow: toggle .is-stuck on the block (no re-render) once the sentinel
+  // above it passes under the 58px topbar.
+  const stickyRef         = useRef(null)
+  const stickySentinelRef = useRef(null)
+  useEffect(() => {
+    const sentinel = stickySentinelRef.current
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return
+    const topbarH = document.querySelector('.topbar')?.offsetHeight || 58
+    const io = new IntersectionObserver(([entry]) => {
+      const stuck = !entry.isIntersecting && entry.boundingClientRect.top < topbarH
+      stickyRef.current?.classList.toggle('is-stuck', stuck)
+    }, { rootMargin: `-${topbarH}px 0px 0px 0px`, threshold: 0 })
+    io.observe(sentinel)
+    return () => io.disconnect()
+  }, [])
+
   const todayBillable = useMemo(() => {
     const t = todayISO()
     return enrichedEntries.reduce((s, e) => (e.date === t ? s + (e.billableAmt || 0) : s), 0)
@@ -1453,6 +1478,10 @@ export default function TimeboardPage() {
       </div>
 
       <div className="page-content">
+        {/* Sentinel just above the sticky block; when it scrolls under the topbar the block is stuck. */}
+        <div ref={stickySentinelRef} style={{ height: 1, marginBottom: -1 }} />
+        {/* ── sticky header block: tiles, Today's Pace, date controls (CSS: .timeboard-sticky) ── */}
+        <div ref={stickyRef} className="timeboard-sticky">
         {/* ── summary tiles ── */}
         {loading
           ? <div style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 16 }}>Loading…</div>
@@ -1541,6 +1570,8 @@ export default function TimeboardPage() {
             </div>
           </>)}
         </div>
+
+        </div>{/* /.timeboard-sticky */}
 
         {/* ── rolling stats (expanded view only) ── */}
         {!loading && view === 'expanded' && <RollingStats />}

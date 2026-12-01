@@ -169,6 +169,24 @@ body {
   flex: 1;
 }
 
+/* Timeboard: tiles, Today's Pace and date controls stay pinned under the sticky
+   .topbar while the stats cards and time grid scroll underneath. The window is the
+   scroller (no overflow on .main-content / .page-content). Negative margins extend
+   the page-colored background across .page-content's padding; layout is unchanged
+   until it sticks. Shadow via box-shadow only, so toggling it never shifts layout. */
+.timeboard-sticky {
+  position: sticky;
+  top: 58px;                 /* .topbar height */
+  z-index: 20;               /* below .topbar (50) and the sidebar (100) */
+  background: var(--bg);
+  margin: -12px -28px 0;
+  padding: 12px 28px 12px;   /* bottom: extra room below Today / date fields (filter bar adds 12px) */
+  transition: box-shadow 0.15s;
+}
+.timeboard-sticky.is-stuck {
+  box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(0, 0, 0, 0.25);
+}
+
 /* ── SIDEBAR ELEMENTS ── */
 .sidebar-logo {
   padding: 20px 20px 16px;
@@ -648,6 +666,7 @@ select option { background: var(--bg3); color: var(--text); }
 /* ── MOBILE NAV DRAWER ── */
 .nav-toggle, .nav-backdrop { display: none; }
 @media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
+  .timeboard-sticky { position: static; }
   .sidebar.has-drawer {
     height: 100vh;
     height: 100dvh;
