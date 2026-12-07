@@ -2112,7 +2112,8 @@ export default function CalendarPage() {
                           color: done ? 'var(--text)' : 'var(--text2)',
                           fontWeight: done ? 600 : 400,
                         }}>{done ? 'Complete' : (
-                          <select value={ev.work_status || ''} onChange={e => updateWorkStatus(ev.id, e.target.value)}
+                          <select value={ev.work_status || ''}
+                            onChange={e => e.target.value === '__complete__' ? updateItemStatus(ev.id, 'Complete') : updateWorkStatus(ev.id, e.target.value)}
                             title="Work status"
                             style={{
                               padding: '2px 6px', borderRadius: 6, fontSize: 12,
@@ -2121,6 +2122,7 @@ export default function CalendarPage() {
                             }}>
                             <option value="">Open</option>
                             {WORK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+                            <option value="__complete__">Complete</option>
                           </select>
                         )}</span>
                         {ev.status === 'Complete' && (
