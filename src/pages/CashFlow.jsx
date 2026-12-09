@@ -461,8 +461,27 @@ export default function CashFlowPage() {
       .from('cashflow_entries')
       .select('*')
       .order('sort_order', { ascending: true })
+      .order('id', { ascending: true })
     setRows(data || [])
     setLoading(false)
+  }
+
+  // Always-current copy of rows for async handlers (avoids stale closures)
+  const rowsRef = useRef(rows)
+  rowsRef.current = rows
+
+  // Renumber the FULL list 0,10,20… in its current order and save only rows whose number changed.
+  // Every reorder path goes through here so sort_order values are always unique.
+  async function persistOrder(list) {
+    const withOrder = list.map((r, i) => ({ ...r, sort_order: i * 10 }))
+    rowsRef.current = withOrder
+    setRows(withOrder)
+    const changed = withOrder.filter((r, i) => r.sort_order !== list[i].sort_order)
+    const results = await Promise.all(
+      changed.map(r => supabase.from('cashflow_entries').update({ sort_order: r.sort_order }).eq('id', r.id))
+    )
+    const failed = results.find(res => res.error)
+    if (failed) console.error('[CashFlow] sort_order save failed:', failed.error)
   }
 
   const displayRows = useMemo(() => rows.filter(row => {
@@ -548,15 +567,11 @@ export default function CashFlowPage() {
 }).select().single()
     if (error) { console.error('[CashFlow] insert error:', error); return }
     if (data) {
-      setRows(prev => {
-        if (insertAfterRow) {
-          const idx = prev.findIndex(r => r.id === insertAfterRow.id)
-          const next = [...prev]
-          next.splice(idx + 1, 0, data)
-          return next
-        }
-        return [...prev, data]
-      })
+      const next = [...rowsRef.current]
+      const idx = insertAfterRow ? next.findIndex(r => r.id === insertAfterRow.id) : -1
+      if (idx >= 0) next.splice(idx + 1, 0, data)
+      else next.push(data)
+      await persistOrder(next)
     } else {
       // RLS blocked the select-after-insert; reload to pick up the new row
       await load()
@@ -605,40 +620,22 @@ export default function CashFlowPage() {
     const reordered = [...displayRows]
     const [moved] = reordered.splice(dragIdx, 1)
     reordered.splice(toIdx, 0, moved)
-    const newOrders = reordered.map((row, i) => ({ id: row.id, sort_order: i * 10 }))
-    const orderMap = Object.fromEntries(newOrders.map(({ id, sort_order }) => [id, sort_order]))
-    setRows(prev => {
-      const displayIds = new Set(reordered.map(r => r.id))
-      const nonDisplayed = prev.filter(r => !displayIds.has(r.id))
-      const reorderedUpdated = reordered.map(r => ({ ...r, sort_order: orderMap[r.id] }))
-      return [...reorderedUpdated, ...nonDisplayed]
-    })
+    // Drop the reordered visible rows back into the slots visible rows held in the full list,
+    // so rows hidden by filters keep their positions.
+    const displayIds = new Set(displayRows.map(r => r.id))
+    let k = 0
+    const full = rowsRef.current.map(r => displayIds.has(r.id) ? reordered[k++] : r)
     setDragIdx(null)
     setDragOverIdx(null)
-    try {
-      await Promise.all(
-        newOrders.map(({ id, sort_order }) =>
-          supabase.from('cashflow_entries').update({ sort_order }).eq('id', id)
-        )
-      )
-    } catch (err) {
-      console.error('sort_order save failed:', err)
-    }
+    await persistOrder(full)
   }
 
   async function sortByDay(dir) {
-    const sorted = [...rows].sort((a, b) => {
+    const sorted = [...rowsRef.current].sort((a, b) => {
       const diff = (a.day ?? 0) - (b.day ?? 0)
       return dir === 'asc' ? diff : -diff
     })
-    const newOrders = sorted.map((row, i) => ({ id: row.id, sort_order: i * 10 }))
-    const orderMap = Object.fromEntries(newOrders.map(({ id, sort_order }) => [id, sort_order]))
-    setRows(sorted.map(r => ({ ...r, sort_order: orderMap[r.id] })))
-    await Promise.all(
-      newOrders.map(({ id, sort_order }) =>
-        supabase.from('cashflow_entries').update({ sort_order }).eq('id', id)
-      )
-    )
+    await persistOrder(sorted)
   }
 
   const inputStyle = {
