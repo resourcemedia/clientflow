@@ -582,7 +582,7 @@ export default function CashFlowPage() {
     return insertRow({
       day:        afterRow.day,
       who:        '',
-      category:   'Expense',
+      category:   afterRow.category || 'Expense',
       note:       '',
       amount:     0,
       active:     true,
