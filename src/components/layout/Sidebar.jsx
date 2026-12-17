@@ -18,6 +18,7 @@ const MANAGER_NAV = [
   { to: '/products',  label: 'Products',               icon: ProductsIcon },
   { to: '/cashflow',  label: 'Cash Flow',              icon: CashFlowIcon },
   { to: '/wiki',      label: 'Wiki',                   icon: WikiIcon },
+  { to: '/notes',     label: 'Sticky Notes',           icon: NoteIcon },
 ]
 
 const CLIENT_NAV_BASE = [
@@ -323,6 +324,12 @@ function WikiIcon(props) {
   return <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
     <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+  </svg>
+}
+function NoteIcon(props) {
+  return <svg {...props} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M15 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10z"/>
+    <polyline points="15 21 15 15 21 15"/>
   </svg>
 }
 function GripIcon(props) {
