@@ -26,8 +26,9 @@ const CATEGORY_OPTIONS = [
 
 // Project-level statuses (projects.work_status / projects.financial_status, both nullable).
 // List order is workflow order and drives the column sort.
-const PROJECT_WORK_STATUSES      = ['In Progress', 'On Hold', 'Follow Up', 'Complete']
-const PROJECT_FINANCIAL_STATUSES = ['Estimate', 'Invoice', 'Collect', 'Complete']
+// New projects start at Open (database default); a null is treated as Open everywhere.
+const PROJECT_WORK_STATUSES      = ['Open', 'In Progress', 'On Hold', 'Follow Up', 'Complete']
+const PROJECT_FINANCIAL_STATUSES = ['Open', 'Hourly', 'Estimate', 'Invoice', 'Collect', 'Complete']
 
 // URL link icons + button style — ported verbatim from CashFlow.jsx
 function EditLinkIcon() {
@@ -56,10 +57,14 @@ const ICON_BTN = {
   lineHeight: 1,
 }
 
-// '' = all, '__none__' = no status set, else an exact status value
+// '' = all, else an exact status value
 function matchesStatus(value, filter) {
-  if (!filter) return true
-  return filter === '__none__' ? !value : value === filter
+  return !filter || (value || 'Open') === filter
+}
+
+// Complete only when Work and Financial are both Complete, so anything not closed out stays visible.
+function isProjectComplete(p) {
+  return p.work_status === 'Complete' && p.financial_status === 'Complete'
 }
 
 // ── SHARED HELPERS ───────────────────────────────────────────────────────
@@ -1257,14 +1262,12 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
         </div>
       </td>
       <td style={tdStyle}>
-        <select value={p.work_status || ''} onChange={e => onSaveStatus(p.id, 'work_status', e.target.value)} title="Work status" style={selStyle}>
-          <option value="">—</option>
+        <select value={p.work_status || 'Open'} onChange={e => onSaveStatus(p.id, 'work_status', e.target.value)} title="Work status" style={selStyle}>
           {PROJECT_WORK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
       </td>
       <td style={tdStyle}>
-        <select value={p.financial_status || ''} onChange={e => onSaveStatus(p.id, 'financial_status', e.target.value)} title="Financial status" style={selStyle}>
-          <option value="">—</option>
+        <select value={p.financial_status || 'Open'} onChange={e => onSaveStatus(p.id, 'financial_status', e.target.value)} title="Financial status" style={selStyle}>
           {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
       </td>
@@ -1344,9 +1347,8 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
       }
       if (sortField === 'work_status' || sortField === 'financial_status') {
         const order = sortField === 'work_status' ? PROJECT_WORK_STATUSES : PROJECT_FINANCIAL_STATUSES
-        const ia = order.indexOf(a[sortField])
-        const ib = order.indexOf(b[sortField])
-        if (ia === -1 || ib === -1) return (ia === -1 ? 1 : 0) - (ib === -1 ? 1 : 0) // unset always last
+        const ia = order.indexOf(a[sortField] || 'Open')
+        const ib = order.indexOf(b[sortField] || 'Open')
         return sortDir === 'asc' ? ia - ib : ib - ia
       }
       let va = '', vb = ''
@@ -1429,11 +1431,12 @@ export default function ProjectsPage() {
   const [editProject, setEditProject]     = useState(null)
   const [search, setSearch]               = useState('')
   const [showArchived, setShowArchived]   = useState(false)
+  const [showComplete, setShowComplete]   = useState(false) // List only; not persisted, so complete projects start hidden
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [searchParams]                    = useSearchParams()
   const [clientFilter, setClientFilter]   = useState(() => searchParams.get('client') || localStorage.getItem('cf_client_filter') || '')
-  const [workFilter, setWorkFilter]           = useState(() => localStorage.getItem('cf_work_filter') || '')      // List only
-  const [financialFilter, setFinancialFilter] = useState(() => localStorage.getItem('cf_financial_filter') || '') // List only
+  const [workFilter, setWorkFilter]           = useState(() => (localStorage.getItem('cf_work_filter') || '').replace('__none__', 'Open'))      // List only
+  const [financialFilter, setFinancialFilter] = useState(() => (localStorage.getItem('cf_financial_filter') || '').replace('__none__', 'Open')) // List only
   const [addingRow, setAddingRow]         = useState(null) // null | { client_id, name, product_type }
   const [expandedRows, setExpandedRows]         = useState(() => { try { return JSON.parse(localStorage.getItem('cf_open_tasks') || '{}') } catch { return {} } })
   const [expandedItemRows, setExpandedItemRows] = useState(() => { try { return JSON.parse(localStorage.getItem('cf_open_items') || '{}') } catch { return {} } })
@@ -1856,8 +1859,8 @@ export default function ProjectsPage() {
         name:           'New Project',
         project_number: nextNumber,
         // take on the active status filters so the new row doesn't vanish
-        work_status:      workFilter === '__none__' ? null : (workFilter || null),
-        financial_status: financialFilter === '__none__' ? null : (financialFilter || null),
+        work_status:      workFilter || 'Open',
+        financial_status: financialFilter || 'Open',
         category:       'primary',
         priority:       'Normal',
         proof_status:   'Open',
@@ -1869,7 +1872,7 @@ export default function ProjectsPage() {
     if (data) setProjects(prev => [...prev, data])
   }
 
-  const filtered = projects.filter(p => {
+  const matching = projects.filter(p => {
     if (!showArchived && p.archived) return false
     if (showArchived  && !p.archived) return false
     if (clientFilter && p.client_id !== clientFilter) return false
@@ -1881,6 +1884,20 @@ export default function ProjectsPage() {
       || (p.project_number || '').includes(q)
       || (p.client?.company || '').toLowerCase().includes(q)
   })
+
+  // List hides complete projects by default. Filtering for Complete shows them without needing Show all.
+  const filteringComplete = workFilter === 'Complete' || financialFilter === 'Complete'
+  const hideComplete  = viewMode === 'list' && !showComplete && !filteringComplete
+  const filtered      = hideComplete ? matching.filter(p => !isProjectComplete(p)) : matching
+  const completeCount = matching.filter(isProjectComplete).length
+  const anyFilterActive = !!(clientFilter || workFilter || financialFilter || search)
+
+  function clearFilters() {
+    setClientFilter('')
+    setWorkFilter('')
+    setFinancialFilter('')
+    setSearch('')
+  }
 
   const totalEst  = filtered.reduce((s, p) => s + (p.est_amount  || 0), 0)
   const totalOwed = filtered.reduce((s, p) => s + (p.client_owed || 0), 0)
@@ -1923,7 +1940,6 @@ export default function ProjectsPage() {
             >
               <option value="">All work</option>
               {PROJECT_WORK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-              <option value="__none__">No work status</option>
             </select>
             <select
               value={financialFilter}
@@ -1933,7 +1949,6 @@ export default function ProjectsPage() {
             >
               <option value="">All financial</option>
               {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-              <option value="__none__">No financial status</option>
             </select>
           </>
         )}
@@ -1944,6 +1959,24 @@ export default function ProjectsPage() {
           onChange={e => setSearch(e.target.value)}
           style={{ width: 200 }}
         />
+        {viewMode === 'list' && (
+          <>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={clearFilters}
+              disabled={!anyFilterActive}
+              title="Clear client, work, financial and search filters"
+              style={{ flexShrink: 0, whiteSpace: 'nowrap', opacity: anyFilterActive ? 1 : 0.4 }}
+            >Clear</button>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowComplete(v => !v)}
+              disabled={filteringComplete}
+              title={showComplete ? 'Hide complete projects' : 'Show complete projects too'}
+              style={{ flexShrink: 0, whiteSpace: 'nowrap', opacity: filteringComplete ? 0.4 : 1 }}
+            >{showComplete ? 'Hide complete' : `Show all${hideComplete && completeCount ? ` (+${completeCount})` : ''}`}</button>
+          </>
+        )}
       </div>
 
       <div className="page-content">
