@@ -29,6 +29,33 @@ const CATEGORY_OPTIONS = [
 const PROJECT_WORK_STATUSES      = ['In Progress', 'On Hold', 'Follow Up', 'Complete']
 const PROJECT_FINANCIAL_STATUSES = ['Estimate', 'Invoice', 'Collect', 'Complete']
 
+// URL link icons + button style — ported verbatim from CashFlow.jsx
+function EditLinkIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+    </svg>
+  )
+}
+
+function ExternalLinkIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+      <polyline points="15 3 21 3 21 9"/>
+      <line x1="10" y1="14" x2="21" y2="3"/>
+    </svg>
+  )
+}
+
+const ICON_BTN = {
+  border: '1px solid var(--border)', borderRadius: 4, padding: '2px 5px',
+  cursor: 'pointer', background: 'var(--bg3)', color: 'var(--text2)',
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  lineHeight: 1,
+}
+
 // '' = all, '__none__' = no status set, else an exact status value
 function matchesStatus(value, filter) {
   if (!filter) return true
@@ -1136,10 +1163,31 @@ function TaskDrawer({ projectId, tasks, profiles, onSaveTask, onAddTask, onDelet
 }
 
 // ── LIST VIEW ────────────────────────────────────────────────────────────
-function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onArchive, onDeleteRequest, onEdit }) {
+function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onEdit }) {
   const [editField, setEditField] = useState(null)
   const [editVal,   setEditVal]   = useState('')
   const editValRef = useRef('')
+  const [urlOpen,  setUrlOpen]  = useState(false)
+  const [urlDraft, setUrlDraft] = useState('')
+  const urlInputRef   = useRef(null)
+  const urlPopoverRef = useRef(null)
+
+  // URL popover — same pattern as CashFlow.jsx
+  useEffect(() => {
+    if (!urlOpen) return
+    setUrlDraft(p.url || '')
+    setTimeout(() => urlInputRef.current?.focus(), 0)
+    function handleClick(e) {
+      if (urlPopoverRef.current && !urlPopoverRef.current.contains(e.target)) setUrlOpen(false)
+    }
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [urlOpen])
+
+  async function commitUrl() {
+    setUrlOpen(false)
+    await onSaveUrl(p.id, urlDraft.trim())
+  }
 
   function startEdit(field, val) { setEditField(field); setEditVal(val ?? ''); editValRef.current = val ?? '' }
 
@@ -1220,6 +1268,49 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onArchive,
           {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
       </td>
+      <td style={{ ...tdStyle, whiteSpace: 'nowrap', position: 'relative' }} ref={urlPopoverRef}>
+        <div style={{ display: 'inline-flex', gap: 4, verticalAlign: 'middle' }}>
+          <button style={ICON_BTN} onClick={() => setUrlOpen(v => !v)} title="Edit URL">
+            <EditLinkIcon />
+          </button>
+          <a
+            href={p.url || undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={e => { if (!p.url) e.preventDefault() }}
+            title={p.url || 'No URL set'}
+            style={{
+              ...ICON_BTN, textDecoration: 'none', padding: '3px 6px',
+              opacity: p.url ? 1 : 0.35,
+              pointerEvents: p.url ? 'auto' : 'none',
+              background: p.url ? '#22c55e' : undefined,
+              color: p.url ? '#fff' : undefined,
+              borderColor: p.url ? '#22c55e' : undefined,
+            }}
+          >
+            <ExternalLinkIcon />
+          </a>
+        </div>
+        {/* Opens to the left, inside the row — the table's scroll wrapper would clip a popover below the last row */}
+        {urlOpen && (
+          <div style={{
+            position: 'absolute', right: '100%', top: '50%', transform: 'translateY(-50%)', zIndex: 300,
+            background: 'var(--bg2)', border: '1px solid var(--border)',
+            borderRadius: 8, boxShadow: '0 4px 18px rgba(0,0,0,0.18)',
+            padding: 4, minWidth: 320, display: 'flex', gap: 6, alignItems: 'center',
+          }}>
+            <input
+              ref={urlInputRef}
+              value={urlDraft}
+              onChange={e => setUrlDraft(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') commitUrl(); if (e.key === 'Escape') setUrlOpen(false) }}
+              placeholder="https://…"
+              style={{ flex: 1, fontSize: 12, padding: '3px 7px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--bg)', color: 'var(--text)', outline: 'none' }}
+            />
+            <button className="btn btn-primary btn-sm" onClick={commitUrl}>Save</button>
+          </div>
+        )}
+      </td>
       <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
         <div style={{ display: 'flex', gap: 2, alignItems: 'center' }}>
           <button className="btn btn-ghost btn-icon btn-sm" title="Edit" onClick={() => onEdit(p)}>✏️</button>
@@ -1235,7 +1326,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onArchive,
   )
 }
 
-function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd }) {
+function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd }) {
   const [sortField, setSortField] = useState('alias')
   const [sortDir,   setSortDir]   = useState('asc')
 
@@ -1293,6 +1384,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             <th {...thProps('category')}>Category{ind('category')}</th>
             <th {...thProps('work_status')}>Work{ind('work_status')}</th>
             <th {...thProps('financial_status')}>Financial{ind('financial_status')}</th>
+            <th style={{ ...thProps('url').style, cursor: 'default' }}>URL</th>
             <th style={{ padding: '8px 10px' }}>
               <button className="btn btn-ghost btn-sm" onClick={onAdd}
                 style={{ fontSize: 14, padding: '0 8px', color: 'var(--accent)', fontWeight: 700, lineHeight: 1.4 }}>+</button>
@@ -1304,7 +1396,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             confirmDelete === p.id ? (
               <tr key={p.id} style={{ background: 'var(--red-bg)' }}>
                 <td /><td />
-                <td colSpan={5} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
+                <td colSpan={6} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
                   Delete <strong>{p.name}</strong>? This cannot be undone.
                 </td>
                 <td style={{ whiteSpace: 'nowrap', padding: '10px 16px' }}>
@@ -1314,7 +1406,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
               </tr>
             ) : (
               <ListRow key={p.id} p={p} clients={clients} products={products}
-                onSaveProject={onSaveProject} onSaveStatus={onSaveStatus} onArchive={onArchive}
+                onSaveProject={onSaveProject} onSaveStatus={onSaveStatus} onSaveUrl={onSaveUrl} onArchive={onArchive}
                 onDeleteRequest={onDeleteRequest} onEdit={onEdit} />
             )
           )}
@@ -1683,7 +1775,7 @@ export default function ProjectsPage() {
     if (data) setProjects(ps => ps.map(p => p.id === projectId ? data : p))
   }
 
-  // Set work_status or financial_status inline (List). Optimistic + rollback, re-entrancy-guarded.
+  // Set work_status, financial_status or url inline (List); '' saves as null. Optimistic + rollback, re-entrancy-guarded.
   async function saveProjectStatus(projectId, field, newVal) {
     const key = `${projectId}:${field}`
     if (isDemo || statusInFlightRef.current.has(key)) return
@@ -1872,6 +1964,7 @@ export default function ProjectsPage() {
             confirmDelete={confirmDelete}
             onSaveProject={saveProject}
             onSaveStatus={saveProjectStatus}
+            onSaveUrl={(id, url) => saveProjectStatus(id, 'url', url)}
             onArchive={handleArchive}
             onDeleteRequest={id => setConfirmDelete(id)}
             onDeleteCancel={() => setConfirmDelete(null)}
