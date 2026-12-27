@@ -24,6 +24,17 @@ const CATEGORY_OPTIONS = [
   { value: 'personal',   label: 'Personal' },
 ]
 
+// Project-level statuses (projects.work_status / projects.financial_status, both nullable).
+// List order is workflow order and drives the column sort.
+const PROJECT_WORK_STATUSES      = ['In Progress', 'On Hold', 'Follow Up', 'Complete']
+const PROJECT_FINANCIAL_STATUSES = ['Estimate', 'Invoice', 'Collect', 'Complete']
+
+// '' = all, '__none__' = no status set, else an exact status value
+function matchesStatus(value, filter) {
+  if (!filter) return true
+  return filter === '__none__' ? !value : value === filter
+}
+
 // ── SHARED HELPERS ───────────────────────────────────────────────────────
 function Avatar({ name, size = 26, bg }) {
   return (
@@ -1125,7 +1136,7 @@ function TaskDrawer({ projectId, tasks, profiles, onSaveTask, onAddTask, onDelet
 }
 
 // ── LIST VIEW ────────────────────────────────────────────────────────────
-function ListRow({ p, clients, products, onSaveProject, onArchive, onDeleteRequest, onEdit }) {
+function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onArchive, onDeleteRequest, onEdit }) {
   const [editField, setEditField] = useState(null)
   const [editVal,   setEditVal]   = useState('')
   const editValRef = useRef('')
@@ -1197,6 +1208,18 @@ function ListRow({ p, clients, products, onSaveProject, onArchive, onDeleteReque
           </select>
         </div>
       </td>
+      <td style={tdStyle}>
+        <select value={p.work_status || ''} onChange={e => onSaveStatus(p.id, 'work_status', e.target.value)} title="Work status" style={selStyle}>
+          <option value="">—</option>
+          {PROJECT_WORK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </td>
+      <td style={tdStyle}>
+        <select value={p.financial_status || ''} onChange={e => onSaveStatus(p.id, 'financial_status', e.target.value)} title="Financial status" style={selStyle}>
+          <option value="">—</option>
+          {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </td>
       <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
         <div style={{ display: 'flex', gap: 2, alignItems: 'center' }}>
           <button className="btn btn-ghost btn-icon btn-sm" title="Edit" onClick={() => onEdit(p)}>✏️</button>
@@ -1212,7 +1235,7 @@ function ListRow({ p, clients, products, onSaveProject, onArchive, onDeleteReque
   )
 }
 
-function ListView({ projects, clients, products, confirmDelete, onSaveProject, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd }) {
+function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd }) {
   const [sortField, setSortField] = useState('alias')
   const [sortDir,   setSortDir]   = useState('asc')
 
@@ -1227,6 +1250,13 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
         const va = parseInt(a.project_number, 10) || 0
         const vb = parseInt(b.project_number, 10) || 0
         return sortDir === 'asc' ? va - vb : vb - va
+      }
+      if (sortField === 'work_status' || sortField === 'financial_status') {
+        const order = sortField === 'work_status' ? PROJECT_WORK_STATUSES : PROJECT_FINANCIAL_STATUSES
+        const ia = order.indexOf(a[sortField])
+        const ib = order.indexOf(b[sortField])
+        if (ia === -1 || ib === -1) return (ia === -1 ? 1 : 0) - (ib === -1 ? 1 : 0) // unset always last
+        return sortDir === 'asc' ? ia - ib : ib - ia
       }
       let va = '', vb = ''
       if (sortField === 'alias')    { va = a.client?.alias || ''; vb = b.client?.alias || '' }
@@ -1261,6 +1291,8 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             <th {...thProps('number')}>Number{ind('number')}</th>
             <th {...thProps('product')}>Product{ind('product')}</th>
             <th {...thProps('category')}>Category{ind('category')}</th>
+            <th {...thProps('work_status')}>Work{ind('work_status')}</th>
+            <th {...thProps('financial_status')}>Financial{ind('financial_status')}</th>
             <th style={{ padding: '8px 10px' }}>
               <button className="btn btn-ghost btn-sm" onClick={onAdd}
                 style={{ fontSize: 14, padding: '0 8px', color: 'var(--accent)', fontWeight: 700, lineHeight: 1.4 }}>+</button>
@@ -1272,7 +1304,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             confirmDelete === p.id ? (
               <tr key={p.id} style={{ background: 'var(--red-bg)' }}>
                 <td /><td />
-                <td colSpan={3} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
+                <td colSpan={5} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
                   Delete <strong>{p.name}</strong>? This cannot be undone.
                 </td>
                 <td style={{ whiteSpace: 'nowrap', padding: '10px 16px' }}>
@@ -1282,7 +1314,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
               </tr>
             ) : (
               <ListRow key={p.id} p={p} clients={clients} products={products}
-                onSaveProject={onSaveProject} onArchive={onArchive}
+                onSaveProject={onSaveProject} onSaveStatus={onSaveStatus} onArchive={onArchive}
                 onDeleteRequest={onDeleteRequest} onEdit={onEdit} />
             )
           )}
@@ -1308,6 +1340,8 @@ export default function ProjectsPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [searchParams]                    = useSearchParams()
   const [clientFilter, setClientFilter]   = useState(() => searchParams.get('client') || localStorage.getItem('cf_client_filter') || '')
+  const [workFilter, setWorkFilter]           = useState(() => localStorage.getItem('cf_work_filter') || '')      // List only
+  const [financialFilter, setFinancialFilter] = useState(() => localStorage.getItem('cf_financial_filter') || '') // List only
   const [addingRow, setAddingRow]         = useState(null) // null | { client_id, name, product_type }
   const [expandedRows, setExpandedRows]         = useState(() => { try { return JSON.parse(localStorage.getItem('cf_open_tasks') || '{}') } catch { return {} } })
   const [expandedItemRows, setExpandedItemRows] = useState(() => { try { return JSON.parse(localStorage.getItem('cf_open_items') || '{}') } catch { return {} } })
@@ -1322,16 +1356,19 @@ export default function ProjectsPage() {
   const [loadedProofItems, setLoadedProofItems]     = useState(new Set())
   const [currentCycle, setCurrentCycle]             = useState('A')
   const addInputRef = useRef(null)
+  const statusInFlightRef = useRef(new Set())
   const navigate = useNavigate()
   const isAdding = addingRow !== null
 
   useEffect(() => {
     localStorage.setItem('cf_view_mode',     viewMode)
     localStorage.setItem('cf_client_filter', clientFilter)
+    localStorage.setItem('cf_work_filter',      workFilter)
+    localStorage.setItem('cf_financial_filter', financialFilter)
     localStorage.setItem('cf_open_tasks',    JSON.stringify(expandedRows))
     localStorage.setItem('cf_open_items',    JSON.stringify(expandedItemRows))
     localStorage.setItem('cf_open_proofs',   JSON.stringify(expandedProofRows))
-  }, [viewMode, clientFilter, expandedRows, expandedItemRows, expandedProofRows])
+  }, [viewMode, clientFilter, workFilter, financialFilter, expandedRows, expandedItemRows, expandedProofRows])
 
   // Hydrate drawers restored open from localStorage. Fetches normally run only on
   // the closed->open toggle transition, so drawers that mount already-open never load.
@@ -1646,6 +1683,25 @@ export default function ProjectsPage() {
     if (data) setProjects(ps => ps.map(p => p.id === projectId ? data : p))
   }
 
+  // Set work_status or financial_status inline (List). Optimistic + rollback, re-entrancy-guarded.
+  async function saveProjectStatus(projectId, field, newVal) {
+    const key = `${projectId}:${field}`
+    if (isDemo || statusInFlightRef.current.has(key)) return
+    const project = projects.find(p => p.id === projectId)
+    const next = newVal || null
+    const prev = project?.[field] ?? null
+    if (!project || prev === next) return
+
+    statusInFlightRef.current.add(key)
+    setProjects(ps => ps.map(p => p.id === projectId ? { ...p, [field]: next } : p))
+    const { error } = await supabase.from('projects').update({ [field]: next }).eq('id', projectId)
+    if (error) {
+      setProjects(ps => ps.map(p => p.id === projectId ? { ...p, [field]: prev } : p))
+      console.error(`${field} update failed, reverted:`, error)
+    }
+    statusInFlightRef.current.delete(key)
+  }
+
   function handleReorder(reordered) {
     setProjects(reordered)
     reordered.forEach((p, i) => {
@@ -1707,6 +1763,9 @@ export default function ProjectsPage() {
       .insert({
         name:           'New Project',
         project_number: nextNumber,
+        // take on the active status filters so the new row doesn't vanish
+        work_status:      workFilter === '__none__' ? null : (workFilter || null),
+        financial_status: financialFilter === '__none__' ? null : (financialFilter || null),
         category:       'primary',
         priority:       'Normal',
         proof_status:   'Open',
@@ -1722,6 +1781,8 @@ export default function ProjectsPage() {
     if (!showArchived && p.archived) return false
     if (showArchived  && !p.archived) return false
     if (clientFilter && p.client_id !== clientFilter) return false
+    if (viewMode === 'list' && !matchesStatus(p.work_status, workFilter)) return false
+    if (viewMode === 'list' && !matchesStatus(p.financial_status, financialFilter)) return false
     const q = search.toLowerCase()
     return !q
       || p.name.toLowerCase().includes(q)
@@ -1760,6 +1821,30 @@ export default function ProjectsPage() {
             <option key={c.id} value={c.id}>{c.company}</option>
           ))}
         </select>
+        {viewMode === 'list' && (
+          <>
+            <select
+              value={workFilter}
+              onChange={e => setWorkFilter(e.target.value)}
+              title="Filter by work status"
+              style={{ width: 150, borderColor: workFilter ? 'var(--accent)' : undefined }}
+            >
+              <option value="">All work</option>
+              {PROJECT_WORK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+              <option value="__none__">No work status</option>
+            </select>
+            <select
+              value={financialFilter}
+              onChange={e => setFinancialFilter(e.target.value)}
+              title="Filter by financial status"
+              style={{ width: 160, borderColor: financialFilter ? 'var(--accent)' : undefined }}
+            >
+              <option value="">All financial</option>
+              {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+              <option value="__none__">No financial status</option>
+            </select>
+          </>
+        )}
         <input
           type="text"
           placeholder="Search projects…"
@@ -1786,6 +1871,7 @@ export default function ProjectsPage() {
             products={products}
             confirmDelete={confirmDelete}
             onSaveProject={saveProject}
+            onSaveStatus={saveProjectStatus}
             onArchive={handleArchive}
             onDeleteRequest={id => setConfirmDelete(id)}
             onDeleteCancel={() => setConfirmDelete(null)}
