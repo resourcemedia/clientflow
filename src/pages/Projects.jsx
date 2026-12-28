@@ -1168,7 +1168,23 @@ function TaskDrawer({ projectId, tasks, profiles, onSaveTask, onAddTask, onDelet
 }
 
 // ── LIST VIEW ────────────────────────────────────────────────────────────
-function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onEdit }) {
+// Quick-filter circle — same look as the client circle in the Calendar list. Filled = that filter is on.
+function FilterDot({ active, label, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={active ? 'Back to previous list' : `Show only ${label}`}
+      style={{
+        width: 14, height: 14, borderRadius: '50%', flexShrink: 0,
+        border: '1.5px solid var(--text3)', cursor: 'pointer', padding: 0,
+        background: active ? 'var(--text3)' : 'transparent',
+      }}
+    />
+  )
+}
+function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onEdit, quickFilter, onQuickFilter }) {
   const [editField, setEditField] = useState(null)
   const [editVal,   setEditVal]   = useState('')
   const editValRef = useRef('')
@@ -1219,10 +1235,15 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
       onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
     >
       <td style={{ ...tdStyle, fontFamily: 'DM Mono, monospace', fontSize: 12 }}>
-        <select value={p.client_id || ''} onChange={e => onSaveProject(p.id, { client_id: e.target.value || null })} style={selStyle}>
-          <option value="">—</option>
-          {clients.map(c => <option key={c.id} value={c.id}>{c.alias || c.company}</option>)}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {p.client_id
+            ? <FilterDot active={quickFilter.client === p.client_id} label={p.client?.alias || p.client?.company || 'this client'} onClick={() => onQuickFilter('client', p.client_id)} />
+            : <span style={{ width: 14, flexShrink: 0 }} />}
+          <select value={p.client_id || ''} onChange={e => onSaveProject(p.id, { client_id: e.target.value || null })} style={selStyle}>
+            <option value="">—</option>
+            {clients.map(c => <option key={c.id} value={c.id}>{c.alias || c.company}</option>)}
+          </select>
+        </div>
       </td>
       <td style={{ ...tdStyle, minWidth: 180 }}>
         {editField === 'name' ? (
@@ -1262,14 +1283,20 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
         </div>
       </td>
       <td style={tdStyle}>
-        <select value={p.work_status || 'Open'} onChange={e => onSaveStatus(p.id, 'work_status', e.target.value)} title="Work status" style={selStyle}>
-          {PROJECT_WORK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <FilterDot active={quickFilter.work === (p.work_status || 'Open')} label={`Work: ${p.work_status || 'Open'}`} onClick={() => onQuickFilter('work', p.work_status || 'Open')} />
+          <select value={p.work_status || 'Open'} onChange={e => onSaveStatus(p.id, 'work_status', e.target.value)} title="Work status" style={selStyle}>
+            {PROJECT_WORK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
       </td>
       <td style={tdStyle}>
-        <select value={p.financial_status || 'Open'} onChange={e => onSaveStatus(p.id, 'financial_status', e.target.value)} title="Financial status" style={selStyle}>
-          {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <FilterDot active={quickFilter.financial === (p.financial_status || 'Open')} label={`Financial: ${p.financial_status || 'Open'}`} onClick={() => onQuickFilter('financial', p.financial_status || 'Open')} />
+          <select value={p.financial_status || 'Open'} onChange={e => onSaveStatus(p.id, 'financial_status', e.target.value)} title="Financial status" style={selStyle}>
+            {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
       </td>
       <td style={{ ...tdStyle, whiteSpace: 'nowrap', position: 'relative' }} ref={urlPopoverRef}>
         <div style={{ display: 'inline-flex', gap: 4, verticalAlign: 'middle' }}>
@@ -1329,7 +1356,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
   )
 }
 
-function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd }) {
+function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd, quickFilter, onQuickFilter }) {
   const [sortField, setSortField] = useState('alias')
   const [sortDir,   setSortDir]   = useState('asc')
 
@@ -1409,7 +1436,8 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             ) : (
               <ListRow key={p.id} p={p} clients={clients} products={products}
                 onSaveProject={onSaveProject} onSaveStatus={onSaveStatus} onSaveUrl={onSaveUrl} onArchive={onArchive}
-                onDeleteRequest={onDeleteRequest} onEdit={onEdit} />
+                onDeleteRequest={onDeleteRequest} onEdit={onEdit}
+                quickFilter={quickFilter} onQuickFilter={onQuickFilter} />
             )
           )}
         </tbody>
@@ -1892,6 +1920,13 @@ export default function ProjectsPage() {
   const completeCount = matching.filter(isProjectComplete).length
   const anyFilterActive = !!(clientFilter || workFilter || financialFilter || search)
 
+  // List circles: first click narrows to that row's value, second click releases it. Each one drives
+  // its topbar dropdown and leaves the other filters alone, so they stack and come off one at a time.
+  function toggleQuickFilter(kind, value) {
+    const setFilter = { client: setClientFilter, work: setWorkFilter, financial: setFinancialFilter }[kind]
+    setFilter(cur => cur === value ? '' : value)
+  }
+
   function clearFilters() {
     setClientFilter('')
     setWorkFilter('')
@@ -2004,6 +2039,8 @@ export default function ProjectsPage() {
             onDeleteConfirm={handleDelete}
             onEdit={p => setEditProject(p)}
             onAdd={handleListAdd}
+            quickFilter={{ client: clientFilter, work: workFilter, financial: financialFilter }}
+            onQuickFilter={toggleQuickFilter}
           />
         ) : (
           <WorkView
