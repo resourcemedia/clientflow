@@ -1184,7 +1184,7 @@ function FilterDot({ active, label, onClick }) {
     />
   )
 }
-function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onEdit, quickFilter, onQuickFilter }) {
+function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onEdit, quickFilter, onQuickFilter, isDragging, isDragTarget, onDragStart, onDragOver, onDrop, onDragEnd }) {
   const [editField, setEditField] = useState(null)
   const [editVal,   setEditVal]   = useState('')
   const editValRef = useRef('')
@@ -1230,10 +1230,24 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
 
   return (
     <tr
-      style={{ borderBottom: '1px solid var(--border)' }}
+      style={{
+        borderBottom: '1px solid var(--border)',
+        opacity: isDragging ? 0.4 : 1,
+        outline: isDragTarget ? '2px solid var(--accent)' : undefined,
+      }}
       onMouseEnter={e => e.currentTarget.style.background = 'var(--bg2)'}
       onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
     >
+      {/* Only the handle is draggable, so dropdowns and inline edits keep working */}
+      <td
+        draggable
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        title="Drag to reorder"
+        style={{ padding: '5px 4px 5px 10px', width: 24, cursor: 'grab', color: 'var(--text3)', fontSize: 14, userSelect: 'none', verticalAlign: 'middle' }}
+      >⠿</td>
       <td style={{ ...tdStyle, fontFamily: 'DM Mono, monospace', fontSize: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {p.client_id
@@ -1356,16 +1370,25 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
   )
 }
 
-function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd, quickFilter, onQuickFilter }) {
-  const [sortField, setSortField] = useState('alias')
-  const [sortDir,   setSortDir]   = useState('asc')
+function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd, quickFilter, onQuickFilter, onReorder }) {
+  const [sortField, setSortField] = useState(() => localStorage.getItem('cf_list_sort') || 'alias') // 'manual' = dragged order
+  const [sortDir,   setSortDir]   = useState(() => localStorage.getItem('cf_list_sort_dir') || 'asc')
+  const [dragId,     setDragId]     = useState(null)
+  const [dragOverId, setDragOverId] = useState(null)
+
+  useEffect(() => {
+    localStorage.setItem('cf_list_sort',     sortField)
+    localStorage.setItem('cf_list_sort_dir', sortDir)
+  }, [sortField, sortDir])
 
   function toggleSort(field) {
+    if (field === 'manual') { setSortField('manual'); setSortDir('asc'); return }
     if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
     else { setSortField(field); setSortDir('asc') }
   }
 
   const sorted = useMemo(() => {
+    if (sortField === 'manual') return projects // already in sort_order
     return [...projects].sort((a, b) => {
       if (sortField === 'number') {
         const va = parseInt(a.project_number, 10) || 0
@@ -1399,6 +1422,38 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
     }
   }
 
+  function handleDragStart(e, id) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', id)
+    const row = e.currentTarget.closest('tr')
+    if (row) e.dataTransfer.setDragImage(row, 12, row.offsetHeight / 2)
+    setDragId(id)
+  }
+
+  function handleDragOver(e, id) {
+    if (!dragId) return
+    e.preventDefault()
+    if (dragOverId !== id) setDragOverId(id)
+  }
+
+  function resetDrag() { setDragId(null); setDragOverId(null) }
+
+  function handleDrop(e, toId) {
+    if (!dragId) return
+    e.preventDefault()
+    const from = sorted.findIndex(p => p.id === dragId)
+    const to   = sorted.findIndex(p => p.id === toId)
+    resetDrag()
+    if (from === -1 || to === -1 || from === to) return
+    // Dragging while sorted by a column would replace the saved order with what's on screen, so ask first
+    if (sortField !== 'manual' && !window.confirm('Save the order on screen as your own order?\n\nThis replaces the order you set by dragging before.')) return
+    const reordered = [...sorted]
+    const [moved] = reordered.splice(from, 1)
+    reordered.splice(to, 0, moved)
+    onReorder(reordered)
+    toggleSort('manual')
+  }
+
   function ind(field) { return sortField === field ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '' }
 
   return (
@@ -1406,6 +1461,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr style={{ borderBottom: '2px solid var(--border)' }}>
+            <th {...thProps('manual')} title="Sort by your dragged order" style={{ ...thProps('manual').style, width: 24, padding: '8px 4px 8px 10px', fontSize: 14 }}>⠿</th>
             <th {...thProps('alias')}>Alias{ind('alias')}</th>
             <th {...thProps('name')}>Project{ind('name')}</th>
             <th {...thProps('number')}>Number{ind('number')}</th>
@@ -1424,7 +1480,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
           {sorted.map(p =>
             confirmDelete === p.id ? (
               <tr key={p.id} style={{ background: 'var(--red-bg)' }}>
-                <td /><td />
+                <td /><td /><td />
                 <td colSpan={6} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
                   Delete <strong>{p.name}</strong>? This cannot be undone.
                 </td>
@@ -1437,7 +1493,13 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
               <ListRow key={p.id} p={p} clients={clients} products={products}
                 onSaveProject={onSaveProject} onSaveStatus={onSaveStatus} onSaveUrl={onSaveUrl} onArchive={onArchive}
                 onDeleteRequest={onDeleteRequest} onEdit={onEdit}
-                quickFilter={quickFilter} onQuickFilter={onQuickFilter} />
+                quickFilter={quickFilter} onQuickFilter={onQuickFilter}
+                isDragging={dragId === p.id}
+                isDragTarget={dragOverId === p.id && dragId !== null && dragId !== p.id}
+                onDragStart={e => handleDragStart(e, p.id)}
+                onDragOver={e => handleDragOver(e, p.id)}
+                onDrop={e => handleDrop(e, p.id)}
+                onDragEnd={resetDrag} />
             )
           )}
         </tbody>
@@ -1480,6 +1542,7 @@ export default function ProjectsPage() {
   const [currentCycle, setCurrentCycle]             = useState('A')
   const addInputRef = useRef(null)
   const statusInFlightRef = useRef(new Set())
+  const reorderQueueRef   = useRef(Promise.resolve())
   const navigate = useNavigate()
   const isAdding = addingRow !== null
 
@@ -1825,11 +1888,26 @@ export default function ProjectsPage() {
     statusInFlightRef.current.delete(key)
   }
 
+  // `reordered` holds only the rows on screen (filters, archived and complete may hide others).
+  // Rows on screen trade places among the slots they already hold; hidden rows stay where they are.
+  // Shared by Client view and List. Saves are queued so quick back-to-back drags can't overlap.
   function handleReorder(reordered) {
-    setProjects(reordered)
-    reordered.forEach((p, i) => {
-      supabase.from('projects').update({ sort_order: i }).eq('id', p.id).then(() => {})
-    })
+    const shown = new Set(reordered.map(p => p.id))
+    const queue = [...reordered]
+    const next  = projects.map(p => shown.has(p.id) ? queue.shift() : p)
+    const changed = next.map((p, i) => ({ id: p.id, sort_order: i, was: p.sort_order })).filter(c => c.was !== c.sort_order)
+    setProjects(next.map((p, i) => ({ ...p, sort_order: i })))
+    if (isDemo) return
+    reorderQueueRef.current = reorderQueueRef.current.then(async () => {
+      const results = await Promise.all(changed.map(c =>
+        supabase.from('projects').update({ sort_order: c.sort_order }).eq('id', c.id)
+      ))
+      const failed = results.find(res => res.error)
+      if (failed) {
+        console.error('Reorder failed, reloading saved order:', failed.error)
+        await load()
+      }
+    }).catch(err => console.error('Reorder failed:', err))
   }
 
   function startAdd(clientId) {
@@ -2041,6 +2119,7 @@ export default function ProjectsPage() {
             onAdd={handleListAdd}
             quickFilter={{ client: clientFilter, work: workFilter, financial: financialFilter }}
             onQuickFilter={toggleQuickFilter}
+            onReorder={handleReorder}
           />
         ) : (
           <WorkView
