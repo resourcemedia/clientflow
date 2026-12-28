@@ -1335,6 +1335,10 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
           )
         })()}
       </td>
+      {/* Multi-line note — shared NoteCell, saves on click-away. overflowWrap keeps long links from stretching the table */}
+      <td style={{ ...tdStyle, minWidth: 160, maxWidth: 320, fontSize: 13, overflowWrap: 'anywhere' }}>
+        <NoteCell value={p.note} onSave={text => onSaveStatus(p.id, 'note', text.trim())} textColor="var(--text)" />
+      </td>
       <td style={{ ...tdStyle, whiteSpace: 'nowrap', position: 'relative' }} ref={urlPopoverRef}>
         <div style={{ display: 'inline-flex', gap: 4, verticalAlign: 'middle' }}>
           <button style={ICON_BTN} onClick={() => setUrlOpen(v => !v)} title="Edit URL">
@@ -1498,6 +1502,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             <th {...thProps('work_status')}>Work{ind('work_status')}</th>
             <th {...thProps('financial_status')}>Financial{ind('financial_status')}</th>
             <th {...thProps('checked_at')} style={{ ...thProps('checked_at').style, textAlign: 'center' }}>Chk{ind('checked_at')}</th>
+            <th style={{ ...thProps('note').style, cursor: 'default' }}>Note</th>
             <th style={{ ...thProps('url').style, cursor: 'default' }}>URL</th>
             <th style={{ padding: '8px 10px' }}>
               <button className="btn btn-ghost btn-sm" onClick={onAdd}
@@ -1510,7 +1515,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             confirmDelete === p.id ? (
               <tr key={p.id} style={{ background: 'var(--red-bg)' }}>
                 <td /><td /><td />
-                <td colSpan={7} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
+                <td colSpan={8} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
                   Delete <strong>{p.name}</strong>? This cannot be undone.
                 </td>
                 <td style={{ whiteSpace: 'nowrap', padding: '10px 16px' }}>
@@ -1898,7 +1903,7 @@ export default function ProjectsPage() {
     if (data) setProjects(ps => ps.map(p => p.id === projectId ? data : p))
   }
 
-  // Set work_status, financial_status, checked_at or url inline (List); '' saves as null. Optimistic + rollback, re-entrancy-guarded.
+  // Set work_status, financial_status, checked_at, note or url inline (List); '' saves as null. Optimistic + rollback, re-entrancy-guarded.
   async function saveProjectStatus(projectId, field, newVal) {
     const key = `${projectId}:${field}`
     if (isDemo || statusInFlightRef.current.has(key)) return
