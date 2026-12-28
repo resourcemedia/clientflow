@@ -1336,7 +1336,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
         })()}
       </td>
       {/* Multi-line note — shared NoteCell, saves on click-away. overflowWrap keeps long links from stretching the table */}
-      <td style={{ ...tdStyle, minWidth: 160, maxWidth: 320, fontSize: 13, overflowWrap: 'anywhere' }}>
+      <td style={{ ...tdStyle, minWidth: 136, maxWidth: 320, fontSize: 13, overflowWrap: 'anywhere' }}>
         <NoteCell value={p.note} onSave={text => onSaveStatus(p.id, 'note', text.trim())} textColor="var(--text)" />
       </td>
       {/* Hot — same dot as the Calendar list: red = hot, green = normal */}
@@ -1408,7 +1408,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
   )
 }
 
-function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd, quickFilter, onQuickFilter, onReorder, onClearChecks }) {
+function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd, quickFilter, onQuickFilter, onReorder, onCheckAll, onClearChecks }) {
   const [sortField, setSortField] = useState(() => localStorage.getItem('cf_list_sort') || 'alias') // 'manual' = dragged order
   const [sortDir,   setSortDir]   = useState(() => localStorage.getItem('cf_list_sort_dir') || 'asc')
   const [dragId,     setDragId]     = useState(null)
@@ -1501,7 +1501,15 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
     toggleSort('manual')
   }
 
-  const checkedIds = projects.filter(p => p.checked_at).map(p => p.id) // rows on screen only
+  // Chk header buttons — rows on screen only
+  const isToday      = ts => !!ts && new Date(ts).toDateString() === new Date().toDateString() // local day
+  const checkedIds   = projects.filter(p => p.checked_at).map(p => p.id)
+  const uncheckedIds = projects.filter(p => !isToday(p.checked_at)).map(p => p.id)
+  const chkBtn = {
+    marginLeft: 4, width: 16, height: 16, padding: 0, borderRadius: 4,
+    border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)',
+    cursor: 'pointer', fontSize: 11, lineHeight: 1, verticalAlign: 'middle',
+  }
 
   function ind(field) { return sortField === field ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '' }
 
@@ -1520,17 +1528,22 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             <th {...thProps('financial_status')}>Financial{ind('financial_status')}</th>
             <th {...thProps('checked_at')} style={{ ...thProps('checked_at').style, textAlign: 'center' }}>
               Chk{ind('checked_at')}
+              {uncheckedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={e => { e.stopPropagation(); onCheckAll(uncheckedIds) }}
+                  title={`Check all in this list for today (${uncheckedIds.length})`}
+                  aria-label="Check all in this list for today"
+                  style={chkBtn}
+                >✓</button>
+              )}
               {checkedIds.length > 0 && (
                 <button
                   type="button"
                   onClick={e => { e.stopPropagation(); onClearChecks(checkedIds) }}
                   title={`Clear all Chk dates in this list (${checkedIds.length})`}
                   aria-label="Clear all Chk dates in this list"
-                  style={{
-                    marginLeft: 4, width: 16, height: 16, padding: 0, borderRadius: 4,
-                    border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)',
-                    cursor: 'pointer', fontSize: 11, lineHeight: 1, verticalAlign: 'middle',
-                  }}
+                  style={chkBtn}
                 >×</button>
               )}
             </th>
@@ -1959,23 +1972,27 @@ export default function ProjectsPage() {
     statusInFlightRef.current.delete(key)
   }
 
-  // Clear the Chk stamp on every checked row in the current list (filters respected). Asks first;
+  // Stamp (today) or clear Chk on many rows in the current list (filters respected). Asks first;
   // optimistic, and any batch that fails gets its dates put back. Batched to keep request URLs short.
-  async function clearChecks(ids) {
-    const key = 'clear-checks'
+  async function setAllChecks(ids, check) {
+    const key = 'all-checks'
     if (isDemo || ids.length === 0 || statusInFlightRef.current.has(key)) return
-    const n = ids.length
-    if (!window.confirm(`Clear the Chk date on ${n} project${n === 1 ? '' : 's'}?\n\nOnly projects showing in the list are cleared. This cannot be undone.`)) return
+    const count = `${ids.length} project${ids.length === 1 ? '' : 's'}`
+    const message = check
+      ? `Check ${count} for today?\n\nOnly projects showing in the list are checked. Older dates are replaced, and this cannot be undone.`
+      : `Clear the Chk date on ${count}?\n\nOnly projects showing in the list are cleared. This cannot be undone.`
+    if (!window.confirm(message)) return
+    const value = check ? new Date().toISOString() : null
 
     statusInFlightRef.current.add(key)
     const prev = new Map(projects.filter(p => ids.includes(p.id)).map(p => [p.id, p.checked_at]))
-    setProjects(ps => ps.map(p => prev.has(p.id) ? { ...p, checked_at: null } : p))
+    setProjects(ps => ps.map(p => prev.has(p.id) ? { ...p, checked_at: value } : p))
     for (let i = 0; i < ids.length; i += 100) {
       const batch = ids.slice(i, i + 100)
-      const { error } = await supabase.from('projects').update({ checked_at: null }).in('id', batch)
+      const { error } = await supabase.from('projects').update({ checked_at: value }).in('id', batch)
       if (error) {
         setProjects(ps => ps.map(p => batch.includes(p.id) ? { ...p, checked_at: prev.get(p.id) } : p))
-        console.error('Clear Chk failed, reverted:', error)
+        console.error('Chk all update failed, reverted:', error)
       }
     }
     statusInFlightRef.current.delete(key)
@@ -2239,7 +2256,8 @@ export default function ProjectsPage() {
             quickFilter={{ client: clientFilter, work: workFilter, financial: financialFilter }}
             onQuickFilter={toggleQuickFilter}
             onReorder={handleReorder}
-            onClearChecks={clearChecks}
+            onCheckAll={ids => setAllChecks(ids, true)}
+            onClearChecks={ids => setAllChecks(ids, false)}
           />
         ) : (
           <WorkView
