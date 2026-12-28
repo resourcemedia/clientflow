@@ -1224,7 +1224,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
     if (e.key === 'Escape') setEditField(null)
   }
 
-  const tdStyle  = { padding: '5px 10px', verticalAlign: 'middle' }
+  const tdStyle  = { padding: '5px 8px', verticalAlign: 'middle' }
   const inStyle  = { fontSize: 12, fontFamily: 'DM Mono, monospace', border: '1px solid var(--accent)', borderRadius: 4, padding: '2px 6px', background: 'rgba(255,255,255,0.88)', outline: 'none' }
   const selStyle = { fontSize: 12, border: '1px solid var(--border)', borderRadius: 4, padding: '2px 4px', background: 'var(--bg)', color: 'var(--text)', cursor: 'pointer' }
 
@@ -1339,6 +1339,17 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
       <td style={{ ...tdStyle, minWidth: 160, maxWidth: 320, fontSize: 13, overflowWrap: 'anywhere' }}>
         <NoteCell value={p.note} onSave={text => onSaveStatus(p.id, 'note', text.trim())} textColor="var(--text)" />
       </td>
+      {/* Hot — same dot as the Calendar list: red = hot, green = normal */}
+      <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
+        <button
+          onClick={() => onSaveStatus(p.id, 'is_hot', !p.is_hot)}
+          title={p.is_hot ? 'Hot — click for Normal' : 'Normal — click for Hot'}
+          style={{
+            width: 13, height: 13, borderRadius: '50%', padding: 0,
+            border: 'none', cursor: 'pointer', verticalAlign: 'middle',
+            background: p.is_hot ? '#e05252' : '#6ab04c',
+          }} />
+      </td>
       <td style={{ ...tdStyle, whiteSpace: 'nowrap', position: 'relative' }} ref={urlPopoverRef}>
         <div style={{ display: 'inline-flex', gap: 4, verticalAlign: 'middle' }}>
           <button style={ICON_BTN} onClick={() => setUrlOpen(v => !v)} title="Edit URL">
@@ -1422,6 +1433,10 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
         const vb = parseInt(b.project_number, 10) || 0
         return sortDir === 'asc' ? va - vb : vb - va
       }
+      if (sortField === 'is_hot') { // first click puts hot on top
+        const diff = (b.is_hot ? 1 : 0) - (a.is_hot ? 1 : 0)
+        return sortDir === 'asc' ? diff : -diff
+      }
       if (sortField === 'checked_at') {
         const ta = a.checked_at ? new Date(a.checked_at).getTime() : 0 // never checked sorts as oldest
         const tb = b.checked_at ? new Date(b.checked_at).getTime() : 0
@@ -1446,7 +1461,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
     return {
       onClick: () => toggleSort(field),
       style: {
-        padding: '8px 10px', fontSize: 11, fontWeight: 700,
+        padding: '8px 8px', fontSize: 11, fontWeight: 700,
         textTransform: 'uppercase', letterSpacing: '0.06em',
         color: sortField === field ? 'var(--accent)' : 'var(--text3)',
         cursor: 'pointer', userSelect: 'none', textAlign: 'left', whiteSpace: 'nowrap',
@@ -1503,6 +1518,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             <th {...thProps('financial_status')}>Financial{ind('financial_status')}</th>
             <th {...thProps('checked_at')} style={{ ...thProps('checked_at').style, textAlign: 'center' }}>Chk{ind('checked_at')}</th>
             <th style={{ ...thProps('note').style, cursor: 'default' }}>Note</th>
+            <th {...thProps('is_hot')} style={{ ...thProps('is_hot').style, textAlign: 'center' }}>Hot{ind('is_hot')}</th>
             <th style={{ ...thProps('url').style, cursor: 'default' }}>URL</th>
             <th style={{ padding: '8px 10px' }}>
               <button className="btn btn-ghost btn-sm" onClick={onAdd}
@@ -1515,7 +1531,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             confirmDelete === p.id ? (
               <tr key={p.id} style={{ background: 'var(--red-bg)' }}>
                 <td /><td /><td />
-                <td colSpan={8} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
+                <td colSpan={9} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
                   Delete <strong>{p.name}</strong>? This cannot be undone.
                 </td>
                 <td style={{ whiteSpace: 'nowrap', padding: '10px 16px' }}>
@@ -1560,6 +1576,7 @@ export default function ProjectsPage() {
   const [searchParams]                    = useSearchParams()
   const [clientFilter, setClientFilter]   = useState(() => searchParams.get('client') || localStorage.getItem('cf_client_filter') || '')
   const [categoryFilter, setCategoryFilter]   = useState(() => localStorage.getItem('cf_category_filter') || '')  // List only
+  const [hotFilter, setHotFilter]             = useState(() => localStorage.getItem('cf_hot_filter') === '1')     // List only
   const [workFilter, setWorkFilter]           = useState(() => (localStorage.getItem('cf_work_filter') || '').replace('__none__', 'Open'))      // List only
   const [financialFilter, setFinancialFilter] = useState(() => (localStorage.getItem('cf_financial_filter') || '').replace('__none__', 'Open')) // List only
   const [addingRow, setAddingRow]         = useState(null) // null | { client_id, name, product_type }
@@ -1585,12 +1602,13 @@ export default function ProjectsPage() {
     localStorage.setItem('cf_view_mode',     viewMode)
     localStorage.setItem('cf_client_filter', clientFilter)
     localStorage.setItem('cf_category_filter',  categoryFilter)
+    localStorage.setItem('cf_hot_filter',       hotFilter ? '1' : '0')
     localStorage.setItem('cf_work_filter',      workFilter)
     localStorage.setItem('cf_financial_filter', financialFilter)
     localStorage.setItem('cf_open_tasks',    JSON.stringify(expandedRows))
     localStorage.setItem('cf_open_items',    JSON.stringify(expandedItemRows))
     localStorage.setItem('cf_open_proofs',   JSON.stringify(expandedProofRows))
-  }, [viewMode, clientFilter, categoryFilter, workFilter, financialFilter, expandedRows, expandedItemRows, expandedProofRows])
+  }, [viewMode, clientFilter, categoryFilter, hotFilter, workFilter, financialFilter, expandedRows, expandedItemRows, expandedProofRows])
 
   // Hydrate drawers restored open from localStorage. Fetches normally run only on
   // the closed->open toggle transition, so drawers that mount already-open never load.
@@ -1905,12 +1923,12 @@ export default function ProjectsPage() {
     if (data) setProjects(ps => ps.map(p => p.id === projectId ? data : p))
   }
 
-  // Set work_status, financial_status, checked_at, note or url inline (List); '' saves as null. Optimistic + rollback, re-entrancy-guarded.
+  // Set work_status, financial_status, checked_at, note, is_hot or url inline (List); '' saves as null. Optimistic + rollback, re-entrancy-guarded.
   async function saveProjectStatus(projectId, field, newVal) {
     const key = `${projectId}:${field}`
     if (isDemo || statusInFlightRef.current.has(key)) return
     const project = projects.find(p => p.id === projectId)
-    const next = newVal || null
+    const next = newVal === '' ? null : newVal // keep false (is_hot) as false
     const prev = project?.[field] ?? null
     if (!project || prev === next) return
 
@@ -2000,7 +2018,8 @@ export default function ProjectsPage() {
       .insert({
         name:           'New Project',
         project_number: nextNumber,
-        // take on the active category and status filters so the new row doesn't vanish
+        // take on the active hot, category and status filters so the new row doesn't vanish
+        is_hot:           hotFilter,
         work_status:      workFilter || 'Open',
         financial_status: financialFilter || 'Open',
         category:       categoryFilter || 'primary',
@@ -2019,6 +2038,7 @@ export default function ProjectsPage() {
     if (showArchived  && !p.archived) return false
     if (clientFilter && p.client_id !== clientFilter) return false
     if (viewMode === 'list' && categoryFilter && p.category !== categoryFilter) return false
+    if (viewMode === 'list' && hotFilter && !p.is_hot) return false
     if (viewMode === 'list' && !matchesStatus(p.work_status, workFilter)) return false
     if (viewMode === 'list' && !matchesStatus(p.financial_status, financialFilter)) return false
     const q = search.toLowerCase()
@@ -2033,7 +2053,7 @@ export default function ProjectsPage() {
   const hideComplete  = viewMode === 'list' && !showComplete && !filteringComplete
   const filtered      = hideComplete ? matching.filter(p => !isProjectComplete(p)) : matching
   const completeCount = matching.filter(isProjectComplete).length
-  const anyFilterActive = !!(clientFilter || categoryFilter || workFilter || financialFilter || search)
+  const anyFilterActive = !!(clientFilter || categoryFilter || hotFilter || workFilter || financialFilter || search)
 
   // List circles: first click narrows to that row's value, second click releases it. Each one drives
   // its topbar dropdown and leaves the other filters alone, so they stack and come off one at a time.
@@ -2045,6 +2065,7 @@ export default function ProjectsPage() {
   function clearFilters() {
     setClientFilter('')
     setCategoryFilter('')
+    setHotFilter(false)
     setWorkFilter('')
     setFinancialFilter('')
     setSearch('')
@@ -2117,15 +2138,27 @@ export default function ProjectsPage() {
           placeholder="Search projects…"
           value={search}
           onChange={e => setSearch(e.target.value)}
-          style={{ width: 200 }}
+          style={{ width: 200, minWidth: 90 }}
         />
         {viewMode === 'list' && (
           <>
             <button
               className="btn btn-ghost btn-sm"
+              onClick={() => setHotFilter(v => !v)}
+              aria-pressed={hotFilter}
+              title={hotFilter ? 'Showing hot projects only — click for all' : 'Show hot projects only'}
+              style={{
+                flexShrink: 0,
+                background:  hotFilter ? '#e05252' : undefined,
+                color:       hotFilter ? '#fff' : undefined,
+                borderColor: hotFilter ? '#e05252' : undefined,
+              }}
+            >Hot</button>
+            <button
+              className="btn btn-ghost btn-sm"
               onClick={clearFilters}
               disabled={!anyFilterActive}
-              title="Clear client, category, work, financial and search filters"
+              title="Clear client, category, work, financial, search and hot filters"
               style={{ flexShrink: 0, whiteSpace: 'nowrap', opacity: anyFilterActive ? 1 : 0.4 }}
             >Clear</button>
             <button
