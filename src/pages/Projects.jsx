@@ -1234,6 +1234,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
         borderBottom: '1px solid var(--border)',
         opacity: isDragging ? 0.4 : 1,
         outline: isDragTarget ? '2px solid var(--accent)' : undefined,
+        outlineOffset: -2,
       }}
       onMouseEnter={e => e.currentTarget.style.background = 'var(--bg2)'}
       onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -1311,6 +1312,28 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
             {PROJECT_FINANCIAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+      </td>
+      {/* Chk stamp — same as Calendar / Billing / CashFlow: green today, blue under 30 days, red 30+ */}
+      <td
+        style={{ ...tdStyle, width: 60, textAlign: 'center', cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' }}
+        onClick={e => onSaveStatus(p.id, 'checked_at', e.shiftKey ? null : new Date().toISOString())}
+        title="Click to check · Shift-click to clear"
+      >
+        {(() => {
+          if (!p.checked_at) return <span style={{ color: 'var(--text3)' }}>—</span>
+          const d = new Date(p.checked_at)
+          const label = `${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`
+          const startOfDay = (x) => { const t = new Date(x); t.setHours(0, 0, 0, 0); return t.getTime() }
+          const ageDays = Math.floor((startOfDay(new Date()) - startOfDay(d)) / 86400000)
+          const bg = ageDays <= 0 ? '#22c55e' : ageDays < 30 ? '#3b82f6' : '#ef4444'
+          return (
+            <span style={{
+              background: bg,
+              color: '#fff', borderRadius: 4,
+              padding: '1px 5px', fontSize: 11, display: 'inline-block',
+            }}>{label}</span>
+          )
+        })()}
       </td>
       <td style={{ ...tdStyle, whiteSpace: 'nowrap', position: 'relative' }} ref={urlPopoverRef}>
         <div style={{ display: 'inline-flex', gap: 4, verticalAlign: 'middle' }}>
@@ -1395,6 +1418,11 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
         const vb = parseInt(b.project_number, 10) || 0
         return sortDir === 'asc' ? va - vb : vb - va
       }
+      if (sortField === 'checked_at') {
+        const ta = a.checked_at ? new Date(a.checked_at).getTime() : 0 // never checked sorts as oldest
+        const tb = b.checked_at ? new Date(b.checked_at).getTime() : 0
+        return sortDir === 'asc' ? ta - tb : tb - ta
+      }
       if (sortField === 'work_status' || sortField === 'financial_status') {
         const order = sortField === 'work_status' ? PROJECT_WORK_STATUSES : PROJECT_FINANCIAL_STATUSES
         const ia = order.indexOf(a[sortField] || 'Open')
@@ -1469,6 +1497,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             <th {...thProps('category')}>Category{ind('category')}</th>
             <th {...thProps('work_status')}>Work{ind('work_status')}</th>
             <th {...thProps('financial_status')}>Financial{ind('financial_status')}</th>
+            <th {...thProps('checked_at')} style={{ ...thProps('checked_at').style, textAlign: 'center' }}>Chk{ind('checked_at')}</th>
             <th style={{ ...thProps('url').style, cursor: 'default' }}>URL</th>
             <th style={{ padding: '8px 10px' }}>
               <button className="btn btn-ghost btn-sm" onClick={onAdd}
@@ -1481,7 +1510,7 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             confirmDelete === p.id ? (
               <tr key={p.id} style={{ background: 'var(--red-bg)' }}>
                 <td /><td /><td />
-                <td colSpan={6} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
+                <td colSpan={7} style={{ padding: '10px 16px', color: 'var(--text2)', fontSize: 13 }}>
                   Delete <strong>{p.name}</strong>? This cannot be undone.
                 </td>
                 <td style={{ whiteSpace: 'nowrap', padding: '10px 16px' }}>
@@ -1869,7 +1898,7 @@ export default function ProjectsPage() {
     if (data) setProjects(ps => ps.map(p => p.id === projectId ? data : p))
   }
 
-  // Set work_status, financial_status or url inline (List); '' saves as null. Optimistic + rollback, re-entrancy-guarded.
+  // Set work_status, financial_status, checked_at or url inline (List); '' saves as null. Optimistic + rollback, re-entrancy-guarded.
   async function saveProjectStatus(projectId, field, newVal) {
     const key = `${projectId}:${field}`
     if (isDemo || statusInFlightRef.current.has(key)) return
