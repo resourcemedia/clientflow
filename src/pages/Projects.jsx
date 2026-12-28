@@ -1559,6 +1559,7 @@ export default function ProjectsPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [searchParams]                    = useSearchParams()
   const [clientFilter, setClientFilter]   = useState(() => searchParams.get('client') || localStorage.getItem('cf_client_filter') || '')
+  const [categoryFilter, setCategoryFilter]   = useState(() => localStorage.getItem('cf_category_filter') || '')  // List only
   const [workFilter, setWorkFilter]           = useState(() => (localStorage.getItem('cf_work_filter') || '').replace('__none__', 'Open'))      // List only
   const [financialFilter, setFinancialFilter] = useState(() => (localStorage.getItem('cf_financial_filter') || '').replace('__none__', 'Open')) // List only
   const [addingRow, setAddingRow]         = useState(null) // null | { client_id, name, product_type }
@@ -1583,12 +1584,13 @@ export default function ProjectsPage() {
   useEffect(() => {
     localStorage.setItem('cf_view_mode',     viewMode)
     localStorage.setItem('cf_client_filter', clientFilter)
+    localStorage.setItem('cf_category_filter',  categoryFilter)
     localStorage.setItem('cf_work_filter',      workFilter)
     localStorage.setItem('cf_financial_filter', financialFilter)
     localStorage.setItem('cf_open_tasks',    JSON.stringify(expandedRows))
     localStorage.setItem('cf_open_items',    JSON.stringify(expandedItemRows))
     localStorage.setItem('cf_open_proofs',   JSON.stringify(expandedProofRows))
-  }, [viewMode, clientFilter, workFilter, financialFilter, expandedRows, expandedItemRows, expandedProofRows])
+  }, [viewMode, clientFilter, categoryFilter, workFilter, financialFilter, expandedRows, expandedItemRows, expandedProofRows])
 
   // Hydrate drawers restored open from localStorage. Fetches normally run only on
   // the closed->open toggle transition, so drawers that mount already-open never load.
@@ -1998,10 +2000,10 @@ export default function ProjectsPage() {
       .insert({
         name:           'New Project',
         project_number: nextNumber,
-        // take on the active status filters so the new row doesn't vanish
+        // take on the active category and status filters so the new row doesn't vanish
         work_status:      workFilter || 'Open',
         financial_status: financialFilter || 'Open',
-        category:       'primary',
+        category:       categoryFilter || 'primary',
         priority:       'Normal',
         proof_status:   'Open',
         inv_status:     'Open',
@@ -2016,6 +2018,7 @@ export default function ProjectsPage() {
     if (!showArchived && p.archived) return false
     if (showArchived  && !p.archived) return false
     if (clientFilter && p.client_id !== clientFilter) return false
+    if (viewMode === 'list' && categoryFilter && p.category !== categoryFilter) return false
     if (viewMode === 'list' && !matchesStatus(p.work_status, workFilter)) return false
     if (viewMode === 'list' && !matchesStatus(p.financial_status, financialFilter)) return false
     const q = search.toLowerCase()
@@ -2030,7 +2033,7 @@ export default function ProjectsPage() {
   const hideComplete  = viewMode === 'list' && !showComplete && !filteringComplete
   const filtered      = hideComplete ? matching.filter(p => !isProjectComplete(p)) : matching
   const completeCount = matching.filter(isProjectComplete).length
-  const anyFilterActive = !!(clientFilter || workFilter || financialFilter || search)
+  const anyFilterActive = !!(clientFilter || categoryFilter || workFilter || financialFilter || search)
 
   // List circles: first click narrows to that row's value, second click releases it. Each one drives
   // its topbar dropdown and leaves the other filters alone, so they stack and come off one at a time.
@@ -2041,6 +2044,7 @@ export default function ProjectsPage() {
 
   function clearFilters() {
     setClientFilter('')
+    setCategoryFilter('')
     setWorkFilter('')
     setFinancialFilter('')
     setSearch('')
@@ -2080,6 +2084,15 @@ export default function ProjectsPage() {
         {viewMode === 'list' && (
           <>
             <select
+              value={categoryFilter}
+              onChange={e => setCategoryFilter(e.target.value)}
+              title="Filter by category"
+              style={{ width: 150, borderColor: categoryFilter ? 'var(--accent)' : undefined }}
+            >
+              <option value="">All categories</option>
+              {CATEGORY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <select
               value={workFilter}
               onChange={e => setWorkFilter(e.target.value)}
               title="Filter by work status"
@@ -2112,7 +2125,7 @@ export default function ProjectsPage() {
               className="btn btn-ghost btn-sm"
               onClick={clearFilters}
               disabled={!anyFilterActive}
-              title="Clear client, work, financial and search filters"
+              title="Clear client, category, work, financial and search filters"
               style={{ flexShrink: 0, whiteSpace: 'nowrap', opacity: anyFilterActive ? 1 : 0.4 }}
             >Clear</button>
             <button
