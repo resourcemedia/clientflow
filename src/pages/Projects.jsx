@@ -1260,7 +1260,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
           </select>
         </div>
       </td>
-      <td style={{ ...tdStyle, minWidth: 180 }}>
+      <td style={{ ...tdStyle, minWidth: 140 }}>
         {editField === 'name' ? (
           <input autoFocus value={editVal} style={{ ...inStyle, width: 200 }}
             onChange={e => { setEditVal(e.target.value); editValRef.current = e.target.value }}
@@ -1408,7 +1408,7 @@ function ListRow({ p, clients, products, onSaveProject, onSaveStatus, onSaveUrl,
   )
 }
 
-function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd, quickFilter, onQuickFilter, onReorder }) {
+function ListView({ projects, clients, products, confirmDelete, onSaveProject, onSaveStatus, onSaveUrl, onArchive, onDeleteRequest, onDeleteCancel, onDeleteConfirm, onEdit, onAdd, quickFilter, onQuickFilter, onReorder, onClearChecks }) {
   const [sortField, setSortField] = useState(() => localStorage.getItem('cf_list_sort') || 'alias') // 'manual' = dragged order
   const [sortDir,   setSortDir]   = useState(() => localStorage.getItem('cf_list_sort_dir') || 'asc')
   const [dragId,     setDragId]     = useState(null)
@@ -1501,6 +1501,8 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
     toggleSort('manual')
   }
 
+  const checkedIds = projects.filter(p => p.checked_at).map(p => p.id) // rows on screen only
+
   function ind(field) { return sortField === field ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '' }
 
   return (
@@ -1516,7 +1518,22 @@ function ListView({ projects, clients, products, confirmDelete, onSaveProject, o
             <th {...thProps('category')}>Category{ind('category')}</th>
             <th {...thProps('work_status')}>Work{ind('work_status')}</th>
             <th {...thProps('financial_status')}>Financial{ind('financial_status')}</th>
-            <th {...thProps('checked_at')} style={{ ...thProps('checked_at').style, textAlign: 'center' }}>Chk{ind('checked_at')}</th>
+            <th {...thProps('checked_at')} style={{ ...thProps('checked_at').style, textAlign: 'center' }}>
+              Chk{ind('checked_at')}
+              {checkedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={e => { e.stopPropagation(); onClearChecks(checkedIds) }}
+                  title={`Clear all Chk dates in this list (${checkedIds.length})`}
+                  aria-label="Clear all Chk dates in this list"
+                  style={{
+                    marginLeft: 4, width: 16, height: 16, padding: 0, borderRadius: 4,
+                    border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)',
+                    cursor: 'pointer', fontSize: 11, lineHeight: 1, verticalAlign: 'middle',
+                  }}
+                >×</button>
+              )}
+            </th>
             <th style={{ ...thProps('note').style, cursor: 'default' }}>Note</th>
             <th {...thProps('is_hot')} style={{ ...thProps('is_hot').style, textAlign: 'center' }}>Hot{ind('is_hot')}</th>
             <th style={{ ...thProps('url').style, cursor: 'default' }}>URL</th>
@@ -1942,6 +1959,28 @@ export default function ProjectsPage() {
     statusInFlightRef.current.delete(key)
   }
 
+  // Clear the Chk stamp on every checked row in the current list (filters respected). Asks first;
+  // optimistic, and any batch that fails gets its dates put back. Batched to keep request URLs short.
+  async function clearChecks(ids) {
+    const key = 'clear-checks'
+    if (isDemo || ids.length === 0 || statusInFlightRef.current.has(key)) return
+    const n = ids.length
+    if (!window.confirm(`Clear the Chk date on ${n} project${n === 1 ? '' : 's'}?\n\nOnly projects showing in the list are cleared. This cannot be undone.`)) return
+
+    statusInFlightRef.current.add(key)
+    const prev = new Map(projects.filter(p => ids.includes(p.id)).map(p => [p.id, p.checked_at]))
+    setProjects(ps => ps.map(p => prev.has(p.id) ? { ...p, checked_at: null } : p))
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = ids.slice(i, i + 100)
+      const { error } = await supabase.from('projects').update({ checked_at: null }).in('id', batch)
+      if (error) {
+        setProjects(ps => ps.map(p => batch.includes(p.id) ? { ...p, checked_at: prev.get(p.id) } : p))
+        console.error('Clear Chk failed, reverted:', error)
+      }
+    }
+    statusInFlightRef.current.delete(key)
+  }
+
   // `reordered` holds only the rows on screen (filters, archived and complete may hide others).
   // Rows on screen trade places among the slots they already hold; hidden rows stay where they are.
   // Shared by Client view and List. Saves are queued so quick back-to-back drags can't overlap.
@@ -2200,6 +2239,7 @@ export default function ProjectsPage() {
             quickFilter={{ client: clientFilter, work: workFilter, financial: financialFilter }}
             onQuickFilter={toggleQuickFilter}
             onReorder={handleReorder}
+            onClearChecks={clearChecks}
           />
         ) : (
           <WorkView
